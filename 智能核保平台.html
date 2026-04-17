@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universal AI Client</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .sidebar-transition { transition: transform 0.3s ease-in-out; }
+        .chat-scroll::-webkit-scrollbar { width: 4px; }
+        .chat-scroll::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 10px; }
+        pre { white-space: pre-wrap; word-break: break-all; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900 h-screen flex overflow-hidden">
+
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-50 w-72 bg-white border-r flex flex-col sidebar-transition -translate-x-full lg:translate-x-0 lg:static">
+        <div class="p-4 border-b flex justify-between items-center">
+            <h1 class="font-bold text-xl flex items-center gap-2">
+                <i data-lucide="bot"></i> AI Client
+            </h1>
+            <button onclick="toggleSidebar()" class="lg:hidden p-2 hover:bg-gray-100 rounded">
+                <i data-lucide="x"></i>
+            </button>
+        </div>
+
+        <div class="p-4">
+            <button onclick="createNewChat()" class="w-full flex items-center justify-center gap-2 bg-black text-white py-2 rounded-lg hover:bg-gray-800 transition">
+                <i data-lucide="plus" class="w-4 h-4"></i> 新建对话
+            </button>
+        </div>
+
+        <div id="chat-list" class="flex-1 overflow-y-auto px-2 space-y-1 chat-scroll">
+            </div>
+
+        <div class="p-4 border-t space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+                <button onclick="exportJSON()" class="text-xs flex items-center justify-center gap-1 border py-2 rounded hover:bg-gray-50">
+                    <i data-lucide="download" class="w-3 h-3"></i> JSON导出
+                </button>
+                <button onclick="exportTXT()" class="text-xs flex items-center justify-center gap-1 border py-2 rounded hover:bg-gray-50">
+                    <i data-lucide="file-text" class="w-3 h-3"></i> TXT存档
+                </button>
+            </div>
+            <label class="w-full text-xs flex items-center justify-center gap-1 border py-2 rounded cursor-pointer hover:bg-gray-50">
+                <i data-lucide="upload" class="w-3 h-3"></i> 导入备份
+                <input type="file" id="importFile" class="hidden" accept=".json" onchange="importData(event)">
+            </label>
+            <button onclick="openSettings()" class="w-full flex items-center justify-center gap-2 text-sm text-gray-600 hover:text-black py-2">
+                <i data-lucide="settings" class="w-4 h-4"></i> API 设置
+            </button>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col min-w-0 h-full relative">
+        <header class="h-16 border-b bg-white flex items-center justify-between px-4">
+            <button onclick="toggleSidebar()" class="lg:hidden p-2 hover:bg-gray-100 rounded">
+                <i data-lucide="menu"></i>
+            </button>
+            <div class="text-center flex-1 lg:text-left lg:px-4">
+                <h2 id="current-chat-title" class="font-medium truncate text-gray-700">新对话</h2>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="clearCurrentChat()" class="p-2 text-gray-400 hover:text-red-500 rounded" title="清空对话">
+                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </header>
+
+        <div id="chat-container" class="flex-1 overflow-y-auto p-4 space-y-6 chat-scroll bg-white">
+            <div class="max-w-3xl mx-auto text-center mt-20 text-gray-400">
+                <i data-lucide="message-square" class="w-12 h-12 mx-auto mb-4 opacity-20"></i>
+                <p>选择一个模型开始对话吧</p>
+            </div>
+        </div>
+
+        <footer class="p-4 bg-white border-t">
+            <div class="max-w-3xl mx-auto relative">
+                <textarea id="user-input" rows="1" 
+                    class="w-full p-3 pr-12 border rounded-xl focus:outline-none focus:ring-2 focus:ring-black resize-none"
+                    placeholder="输入消息，Enter发送，Shift+Enter换行..."
+                    onkeydown="handleKeydown(event)"></textarea>
+                <button onclick="sendMessage()" class="absolute right-2 bottom-2 p-2 bg-black text-white rounded-lg hover:bg-gray-800 disabled:bg-gray-300" id="send-btn">
+                    <i data-lucide="send" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-[10px] text-center text-gray-400 mt-2">支持 Markdown 渲染预览（简单版）</p>
+        </footer>
+
+        <div id="settings-modal" class="fixed inset-0 bg-black/50 z-[60] hidden flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-xl">
+                <div class="p-6 space-y-4">
+                    <h3 class="text-lg font-bold">API 配置</h3>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">服务商</label>
+                        <select id="api-provider" class="w-full border rounded-lg p-2" onchange="updateProviderFields()">
+                            <option value="openai">OpenAI</option>
+                            <option value="anthropic">Anthropic</option>
+                            <option value="deepseek">DeepSeek</option>
+                            <option value="groq">Groq</option>
+                            <option value="openrouter">OpenRouter</option>
+                            <option value="custom">Custom (OpenAI Compatible)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">API Key</label>
+                        <input type="password" id="api-key" class="w-full border rounded-lg p-2" placeholder="sk-...">
+                    </div>
+                    <div id="base-url-container">
+                        <label class="block text-sm font-medium mb-1">Base URL</label>
+                        <input type="text" id="base-url" class="w-full border rounded-lg p-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Model Name</label>
+                        <input type="text" id="model-name" class="w-full border rounded-lg p-2" placeholder="gpt-4o / claude-3-5-sonnet">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Temperature</label>
+                            <input type="number" id="temp" step="0.1" min="0" max="2" class="w-full border rounded-lg p-2" value="0.7">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">System Prompt</label>
+                        <textarea id="system-prompt" class="w-full border rounded-lg p-2 h-20" placeholder="你是一个有用的助手..."></textarea>
+                    </div>
+                    <div class="flex gap-2 pt-2">
+                        <button onclick="saveSettings()" class="flex-1 bg-black text-white py-2 rounded-lg">保存设置</button>
+                        <button onclick="closeSettings()" class="flex-1 border py-2 rounded-lg">关闭</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- 核心状态 ---
+        let chats = JSON.parse(localStorage.getItem('ai_chats')) || [];
+        let currentChatId = localStorage.getItem('ai_current_id') || null;
+        let config = JSON.parse(localStorage.getItem('ai_config')) || {
+            provider: 'openai',
+            apiKey: '',
+            baseUrl: 'https://api.openai.com/v1',
+            model: 'gpt-4o',
+            temp: 0.7,
+            system: 'You are a helpful assistant.'
+        };
+
+        // --- 初始化 ---
+        function init() {
+            lucide.createIcons();
+            renderChatList();
+            if (currentChatId) switchChat(currentChatId);
+            updateProviderFields();
+        }
+
+        // --- 侧边栏逻辑 ---
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            sb.classList.toggle('-translate-x-full');
+        }
+
+        // --- 会话管理 ---
+        function createNewChat() {
+            const newChat = {
+                id: Date.now().toString(),
+                title: '新对话 ' + (chats.length + 1),
+                messages: []
+            };
+            chats.unshift(newChat);
+            saveData();
+            switchChat(newChat.id);
+            renderChatList();
+            if (window.innerWidth < 1024) toggleSidebar();
+        }
+
+        function switchChat(id) {
+            currentChatId = id;
+            localStorage.setItem('ai_current_id', id);
+            renderChatList();
+            renderMessages();
+            const chat = chats.find(c => c.id === id);
+            document.getElementById('current-chat-title').innerText = chat ? chat.title : '新对话';
+        }
+
+        function deleteChat(id, event) {
+            event.stopPropagation();
+            chats = chats.filter(c => c.id !== id);
+            if (currentChatId === id) currentChatId = chats.length ? chats[0].id : null;
+            saveData();
+            renderChatList();
+            renderMessages();
+        }
+
+        function renderChatList() {
+            const list = document.getElementById('chat-list');
+            list.innerHTML = chats.map(chat => `
+                <div onclick="switchChat('${chat.id}')" class="group flex items-center justify-between p-3 rounded-lg cursor-pointer ${currentChatId === chat.id ? 'bg-gray-100 border-l-4 border-black' : 'hover:bg-gray-50 text-gray-600'}">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <i data-lucide="message-square" class="w-4 h-4 flex-shrink-0"></i>
+                        <span class="truncate text-sm">${chat.title}</span>
+                    </div>
+                    <button onclick="deleteChat('${chat.id}', event)" class="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500">
+                        <i data-lucide="trash" class="w-3 h-3"></i>
+                    </button>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        // --- 消息渲染 ---
+        function renderMessages() {
+            const container = document.getElementById('chat-container');
+            const chat = chats.find(c => c.id === currentChatId);
+            
+            if (!chat || chat.messages.length === 0) {
+                container.innerHTML = `<div class="max-w-3xl mx-auto text-center mt-20 text-gray-400">
+                    <i data-lucide="message-square" class="w-12 h-12 mx-auto mb-4 opacity-20"></i>
+                    <p>发送消息开始对话</p>
+                </div>`;
+                lucide.createIcons();
+                return;
+            }
+
+            container.innerHTML = chat.messages.map(msg => `
+                <div class="max-w-3xl mx-auto flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}">
+                    <div class="max-w-[85%] p-4 rounded-2xl ${msg.role === 'user' ? 'bg-black text-white shadow-sm' : 'bg-gray-100 text-gray-800'}">
+                        <div class="text-xs mb-1 opacity-50 font-bold">${msg.role.toUpperCase()}</div>
+                        <div class="prose prose-sm break-words">${msg.content.replace(/\n/g, '<br>')}</div>
+                    </div>
+                </div>
+            `).join('') + `<div id="anchor"></div>`;
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // --- API 请求 ---
+        async function sendMessage() {
+            if (!currentChatId) createNewChat();
+            const input = document.getElementById('user-input');
+            const btn = document.getElementById('send-btn');
+            const content = input.value.trim();
+            
+            if (!content || btn.disabled) return;
+            if (!config.apiKey) { alert('请先配置 API Key'); return openSettings(); }
+
+            const chat = chats.find(c => c.id === currentChatId);
+            chat.messages.push({ role: 'user', content });
+            
+            // 自动重命名标题（仅限第一条消息）
+            if (chat.messages.length === 1) chat.title = content.substring(0, 15) + (content.length > 15 ? '...' : '');
+
+            input.value = '';
+            btn.disabled = true;
+            renderMessages();
+            renderChatList();
+
+            try {
+                const response = await fetch(`${config.baseUrl}/chat/completions`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${config.apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: config.model,
+                        messages: [{ role: 'system', content: config.system }, ...chat.messages],
+                        temperature: parseFloat(config.temp)
+                    })
+                });
+
+                const data = await response.json();
+                if (data.choices && data.choices[0]) {
+                    chat.messages.push(data.choices[0].message);
+                } else {
+                    throw new Error(data.error?.message || '未知错误');
+                }
+            } catch (err) {
+                chat.messages.push({ role: 'assistant', content: `❌ 错误: ${err.message}` });
+            } finally {
+                btn.disabled = false;
+                saveData();
+                renderMessages();
+            }
+        }
+
+        // --- 设置管理 ---
+        const providers = {
+            openai: 'https://api.openai.com/v1',
+            anthropic: 'https://api.anthropic.com/v1', // 注意：Anthropic通常需要代理适配层
+            deepseek: 'https://api.deepseek.com',
+            groq: 'https://api.groq.com/openai/v1',
+            openrouter: 'https://openrouter.ai/api/v1',
+            custom: ''
+        };
+
+        function updateProviderFields() {
+            const p = document.getElementById('api-provider').value;
+            const baseUrlInput = document.getElementById('base-url');
+            if (p !== 'custom') {
+                baseUrlInput.value = providers[p];
+            }
+        }
+
+        function openSettings() {
+            document.getElementById('api-provider').value = config.provider;
+            document.getElementById('api-key').value = config.apiKey;
+            document.getElementById('base-url').value = config.baseUrl;
+            document.getElementById('model-name').value = config.model;
+            document.getElementById('temp').value = config.temp;
+            document.getElementById('system-prompt').value = config.system;
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
+
+        function saveSettings() {
+            config = {
+                provider: document.getElementById('api-provider').value,
+                apiKey: document.getElementById('api-key').value,
+                baseUrl: document.getElementById('base-url').value,
+                model: document.getElementById('model-name').value,
+                temp: document.getElementById('temp').value,
+                system: document.getElementById('system-prompt').value
+            };
+            localStorage.setItem('ai_config', JSON.stringify(config));
+            closeSettings();
+        }
+
+        function closeSettings() {
+            document.getElementById('settings-modal').classList.add('hidden');
+        }
+
+        // --- 导入导出 ---
+        function exportJSON() {
+            const data = JSON.stringify(chats, null, 2);
+            const blob = new Blob([data], { type: 'application/json' });
+            downloadFile(blob, `ai-chats-${new Date().toLocaleDateString()}.json`);
+        }
+
+        function exportTXT() {
+            let text = "";
+            chats.forEach(chat => {
+                text += `=== 会话: ${chat.title} ===\n\n`;
+                chat.messages.forEach(m => {
+                    text += `${m.role === 'user' ? '我' : 'AI'}: ${m.content}\n\n`;
+                });
+                text += `\n----------------------------\n\n`;
+            });
+            const blob = new Blob([text], { type: 'text/plain' });
+            downloadFile(blob, `ai-archive-${new Date().toLocaleDateString()}.txt`);
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    // 简单去重逻辑：根据ID判断
+                    const existingIds = new Set(chats.map(c => c.id));
+                    const newChats = imported.filter(c => !existingIds.has(c.id));
+                    chats = [...newChats, ...chats];
+                    saveData();
+                    renderChatList();
+                    alert(`导入成功！新增了 ${newChats.length} 条会话。`);
+                } catch (err) {
+                    alert('导入失败，请检查文件格式');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // --- 工具函数 ---
+        function saveData() {
+            localStorage.setItem('ai_chats', JSON.stringify(chats));
+        }
+
+        function downloadFile(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function handleKeydown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function clearCurrentChat() {
+            if (confirm('确定要清空当前会话的所有记录吗？')) {
+                const chat = chats.find(c => c.id === currentChatId);
+                if (chat) {
+                    chat.messages = [];
+                    saveData();
+                    renderMessages();
+                }
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
